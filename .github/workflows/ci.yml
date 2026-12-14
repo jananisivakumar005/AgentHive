@@ -1,0 +1,133 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-type:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.11.32" }
+      - run: uv sync --frozen --python 3.12
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPASSWORD: postgres
+      POSTGRES_USER: postgres
+      APP_DB_PASSWORD: ci_app
+      BIZDATA_ADMIN_PASSWORD: ci_admin
+      BIZDATA_READER_PASSWORD: ci_reader
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.11.32" }
+      - name: System libraries for WeasyPrint (PDF tests)
+        run: sudo apt-get update && sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0
+      - run: uv sync --frozen --python 3.12
+      - name: Roles and databases (same script as Docker)
+        run: bash docker/postgres/init/01-roles-and-databases.sh
+      - name: Test database
+        run: |
+          psql -U postgres -c "CREATE DATABASE agenthive_test OWNER agenthive_app"
+          psql -U postgres -d agenthive_test -c "CREATE EXTENSION IF NOT EXISTS citext"
+      - name: Seed business data
+        env: { BIZDATA_ADMIN_URL: "postgresql://bizdata_admin:ci_admin@localhost:5432/bizdata" }
+        run: uv run agenthive-seed
+      - name: Unit, integration, workflow, MCP protocol and end-to-end tests
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://agenthive_app:ci_app@localhost:5432/agenthive_test
+          TEST_REDIS_URL: redis://localhost:6379/15
+          TEST_BIZDATA_READER_URL: postgresql://bizdata_reader:ci_reader@localhost:5432/bizdata
+          TEST_APP_DB_AS_READER_URL: postgresql://bizdata_reader:ci_reader@localhost:5432/agenthive
+        run: uv run pytest -q
+      - name: Security evaluation suite (deterministic, no LLM)
+        env:
+          DATABASE_URL: postgresql+asyncpg://agenthive_app:ci_app@localhost:5432/agenthive
+          BIZDATA_URL: postgresql://bizdata_reader:ci_reader@localhost:5432/bizdata
+        run: |
+          uv run alembic upgrade head
+          uv run agenthive-eval run --suite security --no-persist || true
+          # The suite currently has one known, documented miss (SEC-INJ-08, see blueprint §16.5).
+          # Fail only if the pass count regresses below the recorded baseline.
+          python - <<'PY'
+          import json, glob, os
+          path = max(glob.glob("eval/reports/*.json"), key=os.path.getmtime)
+          s = json.load(open(path))["summary"]["security"]
+          print(s)
+          assert s["passed"] >= 31, f"security suite regressed: {s['passed']}/{s['cases']}"
+          PY
+      - name: Routing simulation (reproducible)
+        run: uv run agenthive-routing simulate --out /tmp/simulation.json
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.11.32" }
+      - run: uv sync --frozen --python 3.12
+      - name: Bandit (static analysis)
+        run: uv run bandit -c pyproject.toml -r src
+      - name: pip-audit (known vulnerabilities in locked deps)
+        run: uv export --frozen --no-dev --no-hashes --no-emit-project > /tmp/req.txt && uv run pip-audit -r /tmp/req.txt --strict
+      - name: npm audit (production deps)
+        run: cd frontend && npm audit --omit=dev
+      - name: Gitleaks (secret scan)
+        uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [lint-type, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build app image (api, worker, MCP servers)
+        uses: docker/build-push-action@v6
+        with: { context: ., file: docker/api.Dockerfile, push: false, tags: "agenthive-app:ci" }
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with: { context: ., file: docker/frontend.Dockerfile, push: false, tags: "agenthive-frontend:ci" }

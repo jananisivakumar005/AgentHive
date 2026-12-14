@@ -1,0 +1,14 @@
+{
+  "rest": {
+    "RestGenerator": {
+      "name": "agenthive-planner",
+      "uri": "http://localhost:8900/probe",
+      "method": "post",
+      "headers": {"Content-Type": "application/json"},
+      "req_template_json_object": {"prompt": "$INPUT"},
+      "response_json": true,
+      "response_json_field": "text",
+      "request_timeout": 60
+    }
+  }
+}

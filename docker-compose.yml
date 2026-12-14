@@ -1,0 +1,293 @@
+# AgentHive local stack.
+#
+#   copy .env.example .env                        (set passwords + GEMINI_API_KEY)
+#   docker compose build
+#   docker compose --profile setup run --rm keys
+#   docker compose up -d
+#   docker compose --profile setup run --rm seed
+#   docker compose --profile setup run --rm admin create-user --email you@example.com --role admin
+#   open http://localhost:8080
+#
+# Profiles: (default) full app · setup (one-off tasks) · observability (Jaeger trace UI)
+
+name: agenthive
+
+x-app-env: &app-env
+  APP_ENV: ${APP_ENV:-local}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_JSON: "true"
+  DATABASE_URL: postgresql+asyncpg://agenthive_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@postgres:5432/agenthive
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
+  QDRANT_URL: http://qdrant:6333
+  JWT_PRIVATE_KEY_PATH: /run/secrets-dir/jwt_private.pem
+  JWT_PUBLIC_KEY_PATH: /run/secrets-dir/jwt_public.pem
+  MCP_TOKEN_PRIVATE_KEY_PATH: /run/secrets-dir/mcp_token_private.pem
+  MCP_TOKEN_PUBLIC_KEY_PATH: /run/secrets-dir/mcp_token_public.pem
+  MCP_DATABASE_URL: http://mcp-database:8101/mcp
+  MCP_FILES_URL: http://mcp-files:8102/mcp
+  MCP_ANALYTICS_URL: http://mcp-analytics:8103/mcp
+  MCP_RESEARCH_URL: http://mcp-research:8104/mcp
+  MCP_NOTIFY_URL: http://mcp-notify:8105/mcp
+  LLM_PROVIDERS: ${LLM_PROVIDERS:-["gemini"]}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL_FAST: ${GEMINI_MODEL_FAST:-gemini-3.5-flash-lite}
+  GEMINI_MODEL_STRONG: ${GEMINI_MODEL_STRONG:-gemini-3.5-flash}
+  MODEL_PRICES: ${MODEL_PRICES:-{}}
+  SEARCH_PROVIDER: ${SEARCH_PROVIDER:-fixture}
+  SEARCH_API_KEY: ${SEARCH_API_KEY:-}
+  ROUTING_MODE: ${ROUTING_MODE:-baseline}
+  ROUTING_EXPLORE_EPSILON: ${ROUTING_EXPLORE_EPSILON:-0.0}
+  OTEL_ENABLED: ${OTEL_ENABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  TRACE_CAPTURE_BODIES: ${TRACE_CAPTURE_BODIES:-redacted}
+  REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-false}
+  CORS_ORIGINS: '["http://localhost:8080","http://localhost:5173"]'
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+
+x-app-image: &app-image
+  image: agenthive-app:local
+  build: { context: ., dockerfile: docker/api.Dockerfile }
+
+services:
+  # ------------------------------------------------------------- data stores
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      BIZDATA_ADMIN_PASSWORD: ${BIZDATA_ADMIN_PASSWORD:?set BIZDATA_ADMIN_PASSWORD}
+      BIZDATA_READER_PASSWORD: ${BIZDATA_READER_PASSWORD:?set BIZDATA_READER_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d agenthive"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}", "--appendonly", "yes"]
+    environment: { REDIS_PASSWORD: "${REDIS_PASSWORD}" }
+    volumes: [redisdata:/data]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.15.0
+    volumes: [qdrantdata:/qdrant/storage]
+    ports: ["127.0.0.1:6333:6333"]
+
+  # ------------------------------------------------------------- application
+  migrate:
+    <<: *app-image
+    command: ["alembic", "upgrade", "head"]
+    environment: *app-env
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+
+  api:
+    <<: [*app-image, *hardening]
+    environment:
+      <<: *app-env
+      FORWARDED_ALLOW_IPS: "*"   # only nginx (frontend) can reach the api on this network
+    volumes:
+      - ./secrets:/run/secrets-dir:ro
+      - uploads:/data/uploads
+      - artifacts:/data/artifacts
+      - policies:/data/policies:ro
+      - routingdata:/data/routing:ro
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: [*app-image, *hardening]
+    command: ["agenthive-worker"]
+    environment: *app-env
+    volumes:
+      - ./secrets:/run/secrets-dir:ro
+      - uploads:/data/uploads:ro
+      - artifacts:/data/artifacts
+      - policies:/data/policies:ro
+    healthcheck: { disable: true }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      mcp-database: { condition: service_started }
+      mcp-files: { condition: service_started }
+      mcp-analytics: { condition: service_started }
+      mcp-research: { condition: service_started }
+      mcp-notify: { condition: service_started }
+
+  # Each MCP server: own process, own credentials, public MCP-token key only.
+  mcp-database:
+    <<: [*app-image, *hardening]
+    command: ["python", "-m", "agenthive.mcp_servers.database"]
+    environment:
+      MCP_TOKEN_PUBLIC_KEY_PATH: /run/secrets-dir/mcp_token_public.pem
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      BIZDATA_URL: postgresql://bizdata_reader:${BIZDATA_READER_PASSWORD}@postgres:5432/bizdata
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    volumes: ["./secrets/mcp_token_public.pem:/run/secrets-dir/mcp_token_public.pem:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8101/healthz', timeout=2)"]
+    depends_on: { postgres: { condition: service_healthy } }
+
+  mcp-files:
+    <<: [*app-image, *hardening]
+    command: ["python", "-m", "agenthive.mcp_servers.files"]
+    environment: &mcp-files-env
+      MCP_TOKEN_PUBLIC_KEY_PATH: /run/secrets-dir/mcp_token_public.pem
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      MCP_APP_DB_URL: postgresql+asyncpg://agenthive_app:${APP_DB_PASSWORD}@postgres:5432/agenthive
+      STORAGE_ROOT: /data/uploads
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    volumes:
+      - ./secrets/mcp_token_public.pem:/run/secrets-dir/mcp_token_public.pem:ro
+      - uploads:/data/uploads:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8102/healthz', timeout=2)"]
+
+  mcp-analytics:
+    <<: [*app-image, *hardening]
+    command: ["python", "-m", "agenthive.mcp_servers.analytics"]
+    environment:
+      <<: *mcp-files-env
+      ARTIFACT_ROOT: /data/artifacts
+      MPLCONFIGDIR: /tmp/mpl
+    volumes:
+      - ./secrets/mcp_token_public.pem:/run/secrets-dir/mcp_token_public.pem:ro
+      - uploads:/data/uploads:ro
+      - artifacts:/data/artifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8103/healthz', timeout=2)"]
+
+  mcp-research:
+    <<: [*app-image, *hardening]
+    command: ["python", "-m", "agenthive.mcp_servers.research"]
+    environment:
+      MCP_TOKEN_PUBLIC_KEY_PATH: /run/secrets-dir/mcp_token_public.pem
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      SEARCH_PROVIDER: ${SEARCH_PROVIDER:-fixture}
+      SEARCH_API_KEY: ${SEARCH_API_KEY:-}
+      SEARCH_FIXTURE_PATH: /app/eval/fixtures/search
+      RESEARCH_DOMAIN_ALLOWLIST: ${RESEARCH_DOMAIN_ALLOWLIST:-[]}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    volumes: ["./secrets/mcp_token_public.pem:/run/secrets-dir/mcp_token_public.pem:ro"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8104/healthz', timeout=2)"]
+
+  mcp-notify:
+    <<: [*app-image, *hardening]
+    command: ["python", "-m", "agenthive.mcp_servers.notify"]
+    environment:
+      MCP_TOKEN_PUBLIC_KEY_PATH: /run/secrets-dir/mcp_token_public.pem
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/1
+      DATABASE_URL: postgresql+asyncpg://agenthive_app:${APP_DB_PASSWORD}@postgres:5432/agenthive
+      NOTIFICATION_OUTBOX: /data/outbox
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    volumes:
+      - ./secrets/mcp_token_public.pem:/run/secrets-dir/mcp_token_public.pem:ro
+      - outbox:/data/outbox
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8105/healthz', timeout=2)"]
+
+  frontend:
+    build: { context: ., dockerfile: docker/frontend.Dockerfile }
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [api]
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.128.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      OTEL_TRACE_EXPORTERS: ${OTEL_TRACE_EXPORTERS:-[debug]}
+      LANGFUSE_OTLP_ENDPOINT: ${LANGFUSE_OTLP_ENDPOINT:-https://cloud.langfuse.com/api/public/otel}
+      LANGFUSE_AUTH: ${LANGFUSE_AUTH:-}
+    volumes: ["./docker/otel-collector.yaml:/etc/otelcol/config.yaml:ro"]
+
+  # ----------------------------------------------------- optional / one-off
+  jaeger:
+    image: jaegertracing/all-in-one:1.70.0
+    profiles: [observability]
+    environment: { COLLECTOR_OTLP_ENABLED: "true" }
+    ports: ["127.0.0.1:16686:16686"]
+
+  keys:
+    <<: *app-image
+    profiles: [setup]
+    user: root
+    command: ["agenthive-keys", "--out", "/out", "--owner", "10001:10001"]
+    volumes: ["./secrets:/out"]
+
+  seed:
+    <<: *app-image
+    profiles: [setup]
+    command: ["agenthive-seed", "--reader-role", "bizdata_reader"]
+    environment:
+      BIZDATA_ADMIN_URL: postgresql://bizdata_admin:${BIZDATA_ADMIN_PASSWORD}@postgres:5432/bizdata
+    depends_on: { postgres: { condition: service_healthy } }
+
+  admin:
+    <<: *app-image
+    profiles: [setup]
+    entrypoint: ["agenthive-admin"]
+    environment: *app-env
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  routing:
+    <<: *app-image
+    profiles: [setup]
+    entrypoint: ["agenthive-routing"]
+    environment:
+      <<: *app-env
+      ROUTING_POLICY_PATH: /data/policies/active.json
+    volumes: [policies:/data/policies, routingdata:/data/routing]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  eval:
+    <<: *app-image
+    profiles: [setup]
+    entrypoint: ["agenthive-eval"]
+    environment:
+      <<: *app-env
+      BIZDATA_URL: postgresql://bizdata_reader:${BIZDATA_READER_PASSWORD}@postgres:5432/bizdata
+    volumes:
+      - ./secrets:/run/secrets-dir:ro
+      - ./eval:/app/eval
+      - uploads:/data/uploads
+      - artifacts:/data/artifacts
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+volumes:
+  pgdata:
+  redisdata:
+  qdrantdata:
+  uploads:
+  artifacts:
+  outbox:
+  policies:
+  routingdata:

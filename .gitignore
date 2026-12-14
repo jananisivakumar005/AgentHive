@@ -1,0 +1,20 @@
+# Secrets — never commit
+.env
+secrets/*
+!secrets/.gitkeep
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.deepeval/
+htmlcov/
+
+# Data / artifacts
+data/uploads/
+data/artifacts/
+*.log
