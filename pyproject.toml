@@ -108,8 +108,13 @@ packages = ["agenthive"]
 
 [[tool.mypy.overrides]]
 module = ["asyncpg.*", "pandas.*", "openpyxl.*", "weasyprint.*", "markdown.*", "fastembed.*",
-          "boto3.*", "botocore.*"]
+          "boto3.*", "botocore.*", "deepeval.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["agenthive.evaluation.deepeval_adapter"]
+disallow_subclassing_any = false
+warn_unused_ignores = false
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
