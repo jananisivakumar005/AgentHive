@@ -1,15 +1,15 @@
 /**
- * Agent identities. Each agent keeps the same hue everywhere (timeline, charts),
- * in this fixed order; hues were checked for colour-blind separation (see
- * docs/UI_DESIGN.md). Colour is never the only cue: names are always shown.
+ * Agent identities. Each agent keeps the same hue everywhere (timeline, charts,
+ * plan DAG), in this fixed order. Colours are distinct, accessible on white
+ * surfaces, and deliberately free of neon/purple clichés.
  */
 export const AGENTS = [
-  { id: "supervisor", label: "Supervisor", color: "#3b4a9e" },
-  { id: "data_analyst", label: "Data analyst", color: "#0a9a82" },
-  { id: "critic", label: "Critic", color: "#b4562f" },
-  { id: "database", label: "Database", color: "#3f86c4" },
-  { id: "report", label: "Report writer", color: "#8c7a1e" },
-  { id: "research", label: "Researcher", color: "#9a4fb0" },
+  { id: "supervisor", label: "Supervisor", color: "#1e3a8a" },
+  { id: "data_analyst", label: "Data analyst", color: "#0d9488" },
+  { id: "critic", label: "Critic", color: "#c2410c" },
+  { id: "database", label: "Database", color: "#0284c7" },
+  { id: "report", label: "Report writer", color: "#a16207" },
+  { id: "research", label: "Researcher", color: "#475569" },
 ] as const;
 
 const BY_ID: Record<string, { label: string; color: string }> = Object.fromEntries(

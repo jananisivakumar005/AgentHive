@@ -4,75 +4,240 @@
 @import "@fontsource-variable/source-serif-4/opsz-italic.css";
 
 /*
- * AgentHive design tokens. See docs/UI_DESIGN.md for the rationale.
- * Chrome colours are deliberately quiet; the only saturated colours are the six
- * agent identities (used for marks, never for text) and the amber "needs you".
+ * AgentHive Enterprise Design System
+ * Foundation: Deep midnight-navy navigation rail (#0F172A) paired with a crisp
+ * cool-neutral analytical canvas (#F3F5F8) and pure white elevated surfaces.
+ * Primary accent: Emerald Teal (#0D9488) for navigation, focus, and live data.
+ * Secondary accent: Warm Amber (#D97706) reserved for approvals & human decisions.
  */
 @theme {
-  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Schibsted Grotesk Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-serif: "Source Serif 4 Variable", Georgia, serif;
 
-  --color-paper: #e8ebe5;   /* page ground */
-  --color-sheet: #f6f7f3;   /* raised surfaces: inputs, report, popovers */
-  --color-ink: #16262b;     /* primary text and primary actions */
-  --color-graphite: #4b5752;/* secondary text, 6.6:1 on paper */
-  --color-mist: #606c66;    /* tertiary text, axis labels, 4.5:1 on paper */
-  --color-rule: #cbd1c9;    /* lines and borders */
-  --color-rule-soft: #dde1da;
+  /* Midnight navy foundation */
+  --color-navy-950: #090e1a;
+  --color-navy-900: #0f172a;
+  --color-navy-800: #162238;
+  --color-navy-700: #22324f;
+  --color-navy-400: #94a3b8;
 
-  --color-signal: #b7791f;      /* waiting for a human decision */
-  --color-signal-wash: #f3e6c8;
-  --color-good: #2a7349;
-  --color-bad: #b3261e;
-  --color-bad-wash: #f4dcd8;
-  --color-busy: #1f5f7a;
+  /* Neutral light workspace */
+  --color-canvas: #f3f5f8;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8fafc;
+  --color-ink: #0f172a;
+  --color-ink-secondary: #475569;
+  --color-ink-muted: #64748b;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
 
-  /* Agent identities: validated for CVD separation on --color-sheet. */
-  --color-agent-supervisor: #3b4a9e;
-  --color-agent-data: #0a9a82;
-  --color-agent-critic: #b4562f;
-  --color-agent-database: #3f86c4;
-  --color-agent-report: #8c7a1e;
-  --color-agent-research: #9a4fb0;
+  /* Backwards-friendly aliases mapped cleanly to the new palette */
+  --color-paper: #f3f5f8;
+  --color-sheet: #ffffff;
+  --color-graphite: #475569;
+  --color-mist: #64748b;
+  --color-rule: #e2e8f0;
+  --color-rule-soft: #eef2f6;
+
+  /* Purposeful enterprise accents */
+  --color-accent: #0d9488;
+  --color-accent-hover: #0f766e;
+  --color-accent-wash: #f0fdfa;
+  --color-accent-border: #99f6e4;
+
+  /* Semantic states */
+  --color-signal: #d97706;
+  --color-signal-ink: #92400e;
+  --color-signal-wash: #fffbeb;
+  --color-signal-border: #fde68a;
+
+  --color-good: #059669;
+  --color-good-ink: #065f46;
+  --color-good-wash: #ecfdf5;
+  --color-good-border: #a7f3d0;
+
+  --color-bad: #dc2626;
+  --color-bad-ink: #991b1b;
+  --color-bad-wash: #fef2f2;
+  --color-bad-border: #fecaca;
+
+  --color-busy: #0284c7;
+  --color-busy-ink: #075985;
+  --color-busy-wash: #f0f9ff;
+  --color-busy-border: #bae6fd;
+
+  /* Agent identities (distinct, muted-professional, zero AI-purple) */
+  --color-agent-supervisor: #1e3a8a;
+  --color-agent-data: #0d9488;
+  --color-agent-critic: #c2410c;
+  --color-agent-database: #0284c7;
+  --color-agent-report: #a16207;
+  --color-agent-research: #475569;
 }
 
 @layer base {
-  html { background: var(--color-paper); color: var(--color-ink); }
+  html {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+  }
   body {
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-size: 14.5px;
     line-height: 1.5;
-    font-feature-settings: "ss01";
+    font-feature-settings: "ss01", "cv02";
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
-  h1, h2, h3 { text-wrap: balance; }
-  /* Schibsted's tabular figures widen punctuation, so numbers stay proportional. */
-  .tnum { font-variant-numeric: lining-nums; }
-  :focus-visible { outline: 2px solid var(--color-busy); outline-offset: 2px; border-radius: 3px; }
-  ::selection { background: #c9dbe3; }
-  input, textarea, select { background: var(--color-sheet); }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  .tnum {
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  ::selection {
+    background: #ccfbf1;
+    color: #0f172a;
+  }
+  input, textarea, select {
+    background: var(--color-surface);
+  }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.875em;
+  }
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; }
+    *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 }
 
-/* Rendered report: reads as a document, so it gets the serif and a measure. */
-.report { font-family: var(--font-serif); font-size: 17px; line-height: 1.65; max-width: 68ch; }
-.report h1 { font-family: var(--font-sans); font-size: 1.75rem; line-height: 1.2; font-weight: 650; margin: 0 0 1rem; letter-spacing: -0.01em; }
-.report h2 { font-family: var(--font-sans); font-size: 1.15rem; font-weight: 650; margin: 2rem 0 0.5rem; }
-.report h3 { font-family: var(--font-sans); font-size: 1rem; font-weight: 650; margin: 1.5rem 0 0.25rem; }
-.report p { margin: 0.75rem 0; }
-.report ul, .report ol { padding-left: 1.4rem; margin: 0.75rem 0; }
+/* Rendered BI report sheet: serif editorial measure for executive readability. */
+.report {
+  font-family: var(--font-serif);
+  font-size: 16.5px;
+  line-height: 1.68;
+  color: #1e293b;
+  max-width: 70ch;
+}
+.report h1 {
+  font-family: var(--font-sans);
+  font-size: 1.8rem;
+  line-height: 1.2;
+  font-weight: 700;
+  color: var(--color-ink);
+  margin: 0 0 1.15rem;
+  letter-spacing: -0.02em;
+}
+.report h2 {
+  font-family: var(--font-sans);
+  font-size: 1.12rem;
+  font-weight: 650;
+  color: var(--color-ink);
+  letter-spacing: -0.01em;
+  margin: 2.1rem 0 0.6rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--color-border);
+}
+.report h3 {
+  font-family: var(--font-sans);
+  font-size: 0.98rem;
+  font-weight: 650;
+  color: var(--color-ink);
+  margin: 1.4rem 0 0.35rem;
+}
+.report p {
+  margin: 0.7rem 0;
+}
+.report ul, .report ol {
+  padding-left: 1.35rem;
+  margin: 0.7rem 0;
+}
 .report ul { list-style: disc; }
 .report ol { list-style: decimal; }
-.report li { margin: 0.25rem 0; }
-.report table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-family: var(--font-sans); font-size: 14px; }
-.report th { text-align: left; font-weight: 600; border-bottom: 1.5px solid var(--color-ink); padding: 6px 12px 6px 0; }
-.report td { border-bottom: 1px solid var(--color-rule-soft); padding: 6px 12px 6px 0; vertical-align: top; }
-.report blockquote { border-left: 3px solid var(--color-signal); padding-left: 1rem; color: var(--color-graphite); margin: 1rem 0; }
-.report code { font-size: 0.85em; background: var(--color-rule-soft); padding: 0 4px; border-radius: 3px; }
-.report a { text-decoration: underline; text-underline-offset: 2px; }
+.report li { margin: 0.3rem 0; }
+.report strong { color: var(--color-ink); font-weight: 650; }
+.report table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.15rem 0;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+}
+.report th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--color-ink-secondary);
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border-strong);
+  padding: 8px 12px;
+}
+.report td {
+  border-bottom: 1px solid var(--color-rule-soft);
+  padding: 8px 12px;
+  vertical-align: top;
+}
+.report tr:last-child td { border-bottom: 0; }
+.report blockquote {
+  border-left: 3px solid var(--color-signal);
+  background: var(--color-signal-wash);
+  padding: 0.65rem 1rem;
+  border-radius: 0 6px 6px 0;
+  color: var(--color-signal-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  margin: 1.1rem 0;
+}
+.report code {
+  font-size: 0.82em;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: #0f172a;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.report a {
+  color: var(--color-accent-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
-/* Live run marker: the single piece of ambient motion in the product. */
-@keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-.breathe { animation: breathe 1.6s ease-in-out infinite; }
+/* Subtle enterprise background grid for login showcase panel. */
+.bg-grid-navy {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+/* Subtle ambient pulse for active/live execution indicators. */
+@keyframes breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.92); }
+}
+.breathe {
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+/* Clean shimmer for skeleton loading placeholders. */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #e8edf3 25%, #f4f7fa 50%, #e8edf3 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* Thin, unobtrusive scrollbars inside dense panels. */
+.thin-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.thin-scroll::-webkit-scrollbar-track { background: transparent; }
+.thin-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+.thin-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
