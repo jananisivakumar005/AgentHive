@@ -4,7 +4,7 @@ Multi-agent business-intelligence platform. A LangGraph supervisor plans the wor
 
 > **The authoritative technical document is [`docs/PROJECT_BLUEPRINT.md`](docs/PROJECT_BLUEPRINT.md)**: architecture, decisions, measured results, and an honest list of what is and isn't verified (§0).
 
-## Highlights
+## Highlights of the project
 
 - **Deterministic-first safety:** read-only DB role + AST-validated SQL; SSRF-safe fetching; server-side scope checks on every MCP tool; numbers in reports are placeholders resolved from evidence, so the model cannot invent them.
 - **Reliability:** Postgres job queue with leases and a dead-letter queue, LangGraph checkpoints (crash → resume without re-planning), retries, circuit breakers, provider fallback, budgets, loop detection, cancellation.
